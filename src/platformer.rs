@@ -179,7 +179,7 @@ pub fn run(
             }
             Phase::Play => {
                 hero.update(input, audio, &map);
-                update_bugs(&mut bugs, &map);
+                update_bugs(&mut bugs, &map, audio);
 
                 if let Some(stomped) = hero.collide_bugs(&mut bugs, input) {
                     if stomped {
@@ -214,6 +214,7 @@ pub fn run(
                     }
                     hero = Hero::new(start);
                     bugs = spawn_bugs(&map);
+                    phase = Phase::Play;
                 }
             }
             Phase::Won(ref mut timer) => {
@@ -534,6 +535,7 @@ impl Hero {
             assets::HERO_PLATFORM.sprite(0)
         };
         Object::new(sprite)
+            .set_priority(Priority::P2)
             .set_hflip(self.facing_left)
             .set_pos(self.pos.floor() - vec2(camera_x + 8, 8))
             .show(frame);
@@ -544,10 +546,17 @@ impl Hero {
 // Bugs and the flag
 // ---------------------------------------------------------------------------
 
-fn update_bugs(bugs: &mut [Bug], map: &Map) {
+fn update_bugs(bugs: &mut [Bug], map: &Map, audio: &mut crate::audio::Audio) {
     for bug in bugs.iter_mut() {
         match bug.state {
-            BugState::Squashed(ref mut timer) => *timer = timer.saturating_sub(1),
+            BugState::Squashed(ref mut timer) => {
+                if *timer > 0 {
+                    *timer -= 1;
+                    if *timer == 0 {
+                        audio.sfx(crate::assets::SFX_ENEMY_DEATH);
+                    }
+                }
+            }
             BugState::Walking => {
                 // Turn around at walls and at the edge of the floor.
                 let ahead_x = bug.pos.x.floor() + bug.direction * (BUG_HW + 2);
@@ -565,23 +574,33 @@ fn update_bugs(bugs: &mut [Bug], map: &Map) {
 
 impl Bug {
     fn show(&self, camera_x: i32, tick: u32, frame: &mut GraphicsFrame) {
+        let screen = self.pos.floor() - vec2(camera_x + 8, 9);
+        if !(-32..WIDTH + 32).contains(&screen.x) {
+            return;
+        }
         let sprite = match self.state {
             BugState::Walking => assets::ENEMY.sprite((tick as usize / 10) % 2),
             BugState::Squashed(0) => return, // gone
             BugState::Squashed(_) => assets::ENEMY.sprite(2),
         };
         Object::new(sprite)
+            .set_priority(Priority::P2)
             .set_hflip(self.direction > 0)
-            .set_pos(self.pos.floor() - vec2(camera_x + 8, 9))
+            .set_pos(screen)
             .show(frame);
     }
 }
 
 fn show_flag(flag_cell: Vector2D<i32>, camera_x: i32, tick: u32, frame: &mut GraphicsFrame) {
+    let screen_x = flag_cell.x * CELL - camera_x;
+    if !(-32..WIDTH + 32).contains(&screen_x) {
+        return;
+    }
     // The flag sprite is 16x32; `flag_cell` is where its lower half sits.
     Object::new(assets::FLAG.sprite((tick as usize / 20) % 2))
+        .set_priority(Priority::P2)
         .set_pos(vec2(
-            flag_cell.x * CELL - camera_x,
+            screen_x,
             (flag_cell.y - 1) * CELL,
         ))
         .show(frame);
